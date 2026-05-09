@@ -49,7 +49,7 @@
   .main-area { display: flex; flex: 1; overflow: hidden; }
   .sidebar { width: 240px; flex-shrink: 0; background: var(--bg2); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; transition: width var(--transition); }
   .sidebar.collapsed { width: 54px; }
-  .content { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .content { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
 
   /* ─── TOPBAR ─── */
   .logo { font-family: 'Syne', sans-serif; font-weight: 800; font-size: 1.2rem; color: var(--accent); letter-spacing: -0.5px; white-space: nowrap; }
@@ -102,7 +102,7 @@
   .search-box i { color: var(--text3); font-size: .8rem; }
 
   /* ─── DASHBOARD ─── */
-  #view-dashboard { display: none; flex-direction: column; gap: 20px; padding: 20px; overflow-y: auto; }
+  #view-dashboard { display: none; flex-direction: column; gap: 20px; padding: 20px; overflow-y: auto; flex: 1; min-height: 0; }
   #view-dashboard.active { display: flex; }
   .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
   .stat-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius2); padding: 18px 20px; position: relative; overflow: hidden; }
@@ -122,8 +122,12 @@
   .card-title { font-family: 'Syne', sans-serif; font-weight: 600; font-size: .9rem; }
   .card-body { padding: 14px 18px; }
 
+  /* ─── TASKS VIEW ─── */
+  #view-tasks { display: none; flex-direction: column; overflow: hidden; flex: 1; min-height: 0; }
+  #view-tasks.active { display: flex; }
+
   /* ─── PROJECTS VIEW ─── */
-  #view-projects { display: none; flex-direction: column; overflow: hidden; }
+  #view-projects { display: none; flex-direction: column; overflow: hidden; flex: 1; min-height: 0; }
   #view-projects.active { display: flex; }
   .projects-toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0; background: var(--bg); }
   .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: var(--radius); font-size: .82rem; transition: all var(--transition); cursor: pointer; border: 1px solid transparent; }
@@ -139,7 +143,7 @@
   .filter-select option { background: var(--bg2); }
 
   /* ─── GANTT ─── */
-  #view-gantt { display: none; flex-direction: column; overflow: hidden; }
+  #view-gantt { display: none; flex-direction: column; overflow: hidden; flex: 1; min-height: 0; }
   #view-gantt.active { display: flex; }
   .gantt-container { display: flex; flex: 1; overflow: hidden; }
   .gantt-left { width: 380px; flex-shrink: 0; border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
@@ -228,7 +232,7 @@
   .color-swatch.selected { border-color: #fff; transform: scale(1.15); }
 
   /* ─── SETTINGS / GAS PANEL ─── */
-  #view-settings { display: none; flex-direction: column; padding: 24px; gap: 20px; overflow-y: auto; }
+  #view-settings { display: none; flex-direction: column; padding: 24px; gap: 20px; overflow-y: auto; flex: 1; min-height: 0; }
   #view-settings.active { display: flex; }
   .settings-section { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius2); overflow: hidden; }
   .settings-section-header { padding: 14px 18px; border-bottom: 1px solid var(--border); background: var(--bg3); }
@@ -264,7 +268,7 @@
   .date-ok { color: var(--text2); }
 
   /* ─── KANBAN ─── */
-  #view-kanban { display: none; flex-direction: column; overflow: hidden; }
+  #view-kanban { display: none; flex-direction: column; overflow: hidden; flex: 1; min-height: 0; }
   #view-kanban.active { display: flex; }
   .kanban-board { display: flex; gap: 14px; padding: 16px; overflow-x: auto; flex: 1; align-items: flex-start; }
   .kanban-col { min-width: 260px; max-width: 260px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius2); display: flex; flex-direction: column; max-height: 100%; }
@@ -1230,17 +1234,23 @@ async function syncFromSheets() {
   if (!db.gasUrl) { toast('Set your GAS URL in Settings first', 'warning'); return; }
   updateStatus('syncing');
   try {
-    const r = await fetch(db.gasUrl+'?action=getData', {method:'GET'});
+    // GAS GET requests work fine cross-origin
+    const url = db.gasUrl + '?action=getData&t=' + Date.now();
+    const r = await fetch(url, { method: 'GET', redirect: 'follow' });
     const data = await r.json();
+    if (data.error) { throw new Error(data.error); }
     if (data.companies) db.companies = data.companies;
-    if (data.projects) db.projects = data.projects;
-    if (data.tasks) db.tasks = data.tasks;
-    if (data.members) db.members = data.members;
+    if (data.projects)  db.projects  = data.projects;
+    if (data.tasks)     db.tasks     = data.tasks;
+    if (data.members)   db.members   = data.members;
     saveLocal();
     updateStatus('connected');
     toast('Synced from Google Sheets!', 'success');
     renderSidebar(); renderView(currentView);
-  } catch(e) { updateStatus('error'); toast('Sync failed: '+e.message, 'error'); }
+  } catch(e) {
+    updateStatus('error');
+    toast('Sync failed: ' + e.message + '. Check GAS URL in Settings.', 'error');
+  }
 }
 
 async function saveToSheets() {
@@ -1249,16 +1259,24 @@ async function saveToSheets() {
   const btn = document.getElementById('saveBtn');
   btn.innerHTML = '<i class="fa fa-rotate spin"></i> Saving…';
   try {
-    const payload = { companies: db.companies, projects: db.projects, tasks: db.tasks, members: db.members };
-    const r = await fetch(db.gasUrl, {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({action:'saveData', data: payload})
-    });
-    const resp = await r.json();
+    // GAS cross-origin POST: encode JSON in a URL parameter via GET
+    // This avoids CORS preflight which GAS cannot handle for POST+JSON
+    const payload = encodeURIComponent(JSON.stringify({
+      companies: db.companies,
+      projects:  db.projects,
+      tasks:     db.tasks,
+      members:   db.members
+    }));
+    const url = db.gasUrl + '?action=saveData&payload=' + payload + '&t=' + Date.now();
+    // Use no-cors so browser doesn't block — GAS still executes the request
+    await fetch(url, { method: 'GET', mode: 'no-cors', redirect: 'follow' });
+    // We can't read the response in no-cors, but GAS will have written the sheet
     updateStatus('connected');
-    toast('Saved to Google Sheets!', 'success');
-  } catch(e) { updateStatus('error'); toast('Save failed: '+e.message, 'error'); }
+    toast('Saved to Google Sheets! (Verify in your spreadsheet)', 'success');
+  } catch(e) {
+    updateStatus('error');
+    toast('Save failed: ' + e.message, 'error');
+  }
   btn.innerHTML = '<i class="fa fa-cloud-arrow-up"></i> Save to Sheets';
 }
 
@@ -1574,87 +1592,138 @@ function toast(msg, type='info') {
    GAS CODE TEMPLATE
 ═══════════════════════════════════════════════════ */
 const GAS_CODE = `// ProjectFlow — Google Apps Script Backend
-// Deploy as Web App: Execute as "Me", Who has access: "Anyone"
+// ─────────────────────────────────────────────────────
+// SETUP:
+//   1. Paste this entire script into script.google.com
+//   2. Set SHEET_ID below to your Google Sheet ID
+//   3. Deploy → New Deployment → Web App
+//      Execute as: Me  |  Who has access: Anyone
+//   4. Copy the Web App URL into ProjectFlow Settings
+// ─────────────────────────────────────────────────────
 
-const SHEET_ID = ''; // Optional: paste your Google Sheet ID here
+const SHEET_ID = '1lrpFRcuHaqXZ38EsPXF5U_0JuyZK3MDI0xS_UNRJ-Pk';
 
 function doGet(e) {
-  const action = e.parameter.action;
-  if (action === 'ping') return jsonResponse({status:'ok'});
-  if (action === 'getData') return jsonResponse(loadData());
-  return jsonResponse({error:'Unknown action'});
+  try {
+    const action = e.parameter.action || '';
+
+    if (action === 'ping') {
+      return respond({status: 'ok', message: 'ProjectFlow GAS is running'});
+    }
+
+    if (action === 'getData') {
+      return respond(loadData());
+    }
+
+    if (action === 'saveData') {
+      // Data arrives as a URL-encoded JSON string in ?payload=
+      const raw = e.parameter.payload || '';
+      if (!raw) return respond({error: 'No payload'});
+      const data = JSON.parse(decodeURIComponent(raw));
+      saveData(data);
+      return respond({status: 'saved', timestamp: new Date().toISOString()});
+    }
+
+    return respond({error: 'Unknown action: ' + action});
+
+  } catch(err) {
+    return respond({error: err.message, stack: err.stack});
+  }
 }
 
+// Keep doPost for future use / manual testing
 function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     if (body.action === 'saveData') {
       saveData(body.data);
-      return jsonResponse({status:'saved'});
+      return respond({status: 'saved'});
     }
-    return jsonResponse({error:'Unknown action'});
+    return respond({error: 'Unknown action'});
   } catch(err) {
-    return jsonResponse({error: err.message});
+    return respond({error: err.message});
   }
 }
 
-function getSheet() {
-  const ss = SHEET_ID
-    ? SpreadsheetApp.openById(SHEET_ID)
-    : SpreadsheetApp.getActiveSpreadsheet();
-  return ss;
+function getSpreadsheet() {
+  return SpreadsheetApp.openById(SHEET_ID);
 }
 
 function loadData() {
-  const ss = getSheet();
-  const result = {};
-  ['companies','projects','tasks','members'].forEach(name => {
-    let sheet = ss.getSheetByName(name);
-    if (!sheet) { result[name] = []; return; }
+  const ss = getSpreadsheet();
+  const result = {companies: [], projects: [], tasks: [], members: []};
+
+  ['companies', 'projects', 'tasks', 'members'].forEach(sheetName => {
+    const sheet = ss.getSheetByName(sheetName);
+    if (!sheet) return;
     const rows = sheet.getDataRange().getValues();
-    if (rows.length < 2) { result[name] = []; return; }
-    const headers = rows[0];
-    result[name] = rows.slice(1).map(row => {
-      const obj = {};
-      headers.forEach((h, i) => {
-        let val = row[i];
-        // Parse JSON arrays stored as strings
-        if (typeof val === 'string' && (val.startsWith('[') || val.startsWith('{'))) {
-          try { val = JSON.parse(val); } catch(e) {}
-        }
-        obj[h] = val;
-      });
-      return obj;
-    }).filter(r => r.id);
+    if (rows.length < 2) return;
+
+    const headers = rows[0].map(String);
+    result[sheetName] = rows.slice(1)
+      .map(row => {
+        const obj = {};
+        headers.forEach((h, i) => {
+          let val = row[i];
+          if (typeof val === 'string' && val.length > 0) {
+            if (val[0] === '[' || val[0] === '{') {
+              try { val = JSON.parse(val); } catch(e) {}
+            }
+          }
+          obj[h] = val === '' ? null : val;
+        });
+        return obj;
+      })
+      .filter(r => r.id); // skip empty rows
   });
+
   return result;
 }
 
 function saveData(data) {
-  const ss = getSheet();
-  ['companies','projects','tasks','members'].forEach(name => {
+  const ss = getSpreadsheet();
+  const tableNames = ['companies', 'projects', 'tasks', 'members'];
+
+  tableNames.forEach(name => {
     const records = data[name];
-    if (!records || !records.length) return;
+    if (!records || records.length === 0) return;
+
+    // Get or create sheet
     let sheet = ss.getSheetByName(name);
-    if (!sheet) sheet = ss.insertSheet(name);
-    sheet.clearContents();
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+    } else {
+      sheet.clearContents();
+    }
+
     const headers = Object.keys(records[0]);
-    const rows = [headers, ...records.map(r =>
-      headers.map(h => {
-        const v = r[h];
-        return Array.isArray(v) || typeof v === 'object' ? JSON.stringify(v) : (v ?? '');
-      })
-    )];
+    const rows = [
+      headers,
+      ...records.map(record =>
+        headers.map(h => {
+          const v = record[h];
+          if (v === null || v === undefined) return '';
+          if (Array.isArray(v) || (typeof v === 'object')) return JSON.stringify(v);
+          return v;
+        })
+      )
+    ];
+
     sheet.getRange(1, 1, rows.length, headers.length).setValues(rows);
-    // Format header row
-    sheet.getRange(1, 1, 1, headers.length)
-      .setBackground('#1a1e2a')
-      .setFontColor('#8892b0')
-      .setFontWeight('bold');
+
+    // Style header row
+    const headerRange = sheet.getRange(1, 1, 1, headers.length);
+    headerRange.setBackground('#1a1e2a')
+               .setFontColor('#8892b0')
+               .setFontWeight('bold')
+               .setFontFamily('Courier New');
+
+    // Auto-resize columns for readability
+    sheet.autoResizeColumns(1, headers.length);
   });
 }
 
-function jsonResponse(data) {
+function respond(data) {
   return ContentService
     .createTextOutput(JSON.stringify(data))
     .setMimeType(ContentService.MimeType.JSON);
